@@ -1,0 +1,19 @@
+{
+  "name": "livekit-service",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "LiveKit room management service for browser streaming",
+  "main": "livekit_service.js",
+  "scripts": {
+    "start": "node livekit_service.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "cors": "^2.8.5",
+    "livekit-server-sdk": "^2.0.0",
+    "@livekit/rtc-node": "^0.13",
+    "axios": "^1.6.0",
+    "sharp": "^0.33.0",
+    "dotenv": "^16.3.1"
+  }
+}

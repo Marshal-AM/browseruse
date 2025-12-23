@@ -1,0 +1,780 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Browser-Use LiveKit Streaming</title>
+    <script type="module">
+        import {
+            Room,
+            RoomEvent,
+            Track,
+            RemoteParticipant,
+            RemoteTrack,
+            RemoteTrackPublication,
+        } from 'https://cdn.jsdelivr.net/npm/livekit-client@latest/dist/livekit-client.esm.js';
+        
+        // Make available globally
+        window.LiveKitClient = {
+            Room,
+            RoomEvent,
+            Track,
+            RemoteParticipant,
+            RemoteTrack,
+            RemoteTrackPublication,
+        };
+    </script>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            padding: 40px;
+            max-width: 1400px;
+            width: 100%;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 1.1em;
+        }
+
+        .input-section {
+            margin-bottom: 30px;
+        }
+
+        .input-group {
+            display: flex;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        input[type="text"] {
+            flex: 1;
+            padding: 15px 20px;
+            border: 2px solid #e0e0e0;
+            border-radius: 10px;
+            font-size: 16px;
+            transition: border-color 0.3s;
+        }
+
+        input[type="text"]:focus {
+            outline: none;
+            border-color: #667eea;
+        }
+
+        .status {
+            padding: 15px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            font-weight: 500;
+            text-align: center;
+        }
+
+        .status.connected {
+            background: #d4edda;
+            color: #155724;
+            border: 1px solid #c3e6cb;
+        }
+
+        .status.disconnected {
+            background: #f8d7da;
+            color: #721c24;
+            border: 1px solid #f5c6cb;
+        }
+
+        .status.connecting {
+            background: #fff3cd;
+            color: #856404;
+            border: 1px solid #ffeaa7;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 30px;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 12px 24px;
+            border: none;
+            border-radius: 8px;
+            font-size: 16px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            flex: 1;
+            min-width: 150px;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        .btn-primary {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+        }
+
+        .btn-primary:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 5px 15px rgba(102, 126, 234, 0.4);
+        }
+
+        .btn-danger {
+            background: #dc3545;
+            color: white;
+        }
+
+        .btn-danger:hover:not(:disabled) {
+            background: #c82333;
+            transform: translateY(-2px);
+        }
+
+        .room-info {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 10px;
+            margin-bottom: 20px;
+            display: none;
+        }
+
+        .room-info h3 {
+            margin-bottom: 15px;
+            color: #333;
+        }
+
+        .room-info p {
+            margin: 8px 0;
+            color: #666;
+            font-family: 'Courier New', monospace;
+            word-break: break-all;
+        }
+
+        .video-section {
+            display: none;
+            margin-top: 30px;
+        }
+
+        .video-section.active {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 20px;
+        }
+
+        .video-container {
+            position: relative;
+            background: #000;
+            border-radius: 10px;
+            overflow: hidden;
+            aspect-ratio: 16/9;
+        }
+
+        .video-container h3 {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 8px 15px;
+            border-radius: 5px;
+            font-size: 14px;
+            z-index: 10;
+        }
+
+        .video-container video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+        }
+
+        .no-video {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            color: #999;
+            font-size: 1.2em;
+        }
+
+        .info-box {
+            background: #f5f5f5;
+            padding: 15px;
+            border-radius: 10px;
+            margin-top: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+
+        .info-box strong {
+            color: #333;
+        }
+
+        .log {
+            background: #1e1e1e;
+            color: #d4d4d4;
+            padding: 15px;
+            border-radius: 8px;
+            max-height: 200px;
+            overflow-y: auto;
+            font-family: 'Courier New', monospace;
+            font-size: 12px;
+            margin-top: 20px;
+        }
+
+        .log-entry {
+            margin: 5px 0;
+            padding: 5px;
+        }
+
+        .log-entry.info {
+            color: #4ec9b0;
+        }
+
+        .log-entry.error {
+            color: #f48771;
+        }
+
+        .log-entry.success {
+            color: #4fc1ff;
+        }
+
+        @media (max-width: 1024px) {
+            .video-section.active {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🌐 Browser-Use LiveKit Streaming</h1>
+        <p class="subtitle">Stream Chrome browser activity to a LiveKit room</p>
+
+        <div id="status" class="status disconnected">Disconnected</div>
+
+        <div class="room-info" id="roomInfo" style="display: none;">
+            <h3>Room Information</h3>
+            <p><strong>Room:</strong> <span id="roomName">-</span></p>
+            <p><strong>Server:</strong> <span id="serverUrl">-</span></p>
+        </div>
+
+        <div class="input-section">
+            <div class="input-group">
+                <input 
+                    type="text" 
+                    id="urlInput" 
+                    placeholder="Enter URL to navigate (e.g., https://www.apple.com)"
+                    value="https://www.apple.com"
+                >
+                <button id="startButton" class="btn-primary" onclick="startStreaming()">
+                    🚀 Start Stream
+                </button>
+            </div>
+        </div>
+
+        <div class="controls" id="roomControls" style="display: none;">
+            <button id="joinBtn" class="btn-primary">Join Room</button>
+            <button id="leaveBtn" class="btn-danger" disabled>Leave Room</button>
+        </div>
+
+        <div id="videoSection" class="video-section">
+            <div class="video-container">
+                <h3>📱 Chrome Browser (Preview)</h3>
+                <canvas id="browserCanvas"></canvas>
+            </div>
+            <div class="video-container">
+                <h3>👥 LiveKit Stream</h3>
+                <div id="noVideo" class="no-video">No video stream available</div>
+                <div id="videos"></div>
+            </div>
+        </div>
+
+        <div class="info-box" id="infoBox" style="display: none;">
+            <strong>Session ID:</strong> <span id="sessionId">-</span><br>
+            <strong>LiveKit Room:</strong> <span id="roomNameInfo">-</span><br>
+            <strong>Status:</strong> <span id="streamStatus">Initializing...</span>
+        </div>
+
+        <div class="log" id="log">
+            <div class="log-entry info">Ready to connect...</div>
+        </div>
+    </div>
+
+    <script type="module">
+        import {
+            Room,
+            RoomEvent,
+            Track,
+            RemoteParticipant,
+            RemoteTrack,
+            RemoteTrackPublication,
+        } from 'https://cdn.jsdelivr.net/npm/livekit-client@latest/dist/livekit-client.esm.js';
+
+        // Use localhost for local development, or set to your deployed server URL
+        const API_BASE_URL = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
+            ? 'http://localhost:8080'
+            : 'https://chromeengine-739298578243.us-central1.run.app';
+        let room = null;
+        let roomInfo = null;
+        let sessionId = null;
+        let canvas = null;
+        let ctx = null;
+        let isStreaming = false;
+        let frameInterval = null;
+
+        // Initialize canvas
+        function initCanvas() {
+            canvas = document.getElementById('browserCanvas');
+            ctx = canvas.getContext('2d');
+            canvas.width = 1280;
+            canvas.height = 720;
+        }
+
+        // Fetch room info on page load
+        async function loadRoomInfo() {
+            try {
+                console.log('📡 Fetching room info from /streaming/room-info...');
+                const response = await fetch(`${API_BASE_URL}/streaming/room-info`);
+                
+                if (response.ok) {
+                    const data = await response.json();
+                    
+                    // Handle null response (no room created yet)
+                    if (!data || data === null) {
+                        console.log('No room available yet. Waiting...');
+                        setTimeout(loadRoomInfo, 2000);
+                        return;
+                    }
+                    
+                    console.log('✅ Room info received:', data);
+                    roomInfo = data;
+                    
+                    document.getElementById('roomName').textContent = roomInfo.roomName;
+                    document.getElementById('serverUrl').textContent = roomInfo.url;
+                    document.getElementById('roomInfo').style.display = 'block';
+                    document.getElementById('joinBtn').disabled = false;
+                    
+                    addLog(`Room ready: ${roomInfo.roomName}`, 'success');
+                } else {
+                    console.log('No room available yet. Waiting...');
+                    setTimeout(loadRoomInfo, 2000);
+                }
+            } catch (error) {
+                console.error('❌ Error fetching room info:', error);
+                setTimeout(loadRoomInfo, 2000);
+            }
+        }
+
+        // Start streaming process
+        async function startStreaming() {
+            const urlInput = document.getElementById('urlInput');
+            const url = urlInput.value.trim();
+
+            if (!url || (!url.startsWith('http://') && !url.startsWith('https://'))) {
+                addLog('Please enter a valid URL starting with http:// or https://', 'error');
+                return;
+            }
+
+            const startButton = document.getElementById('startButton');
+            startButton.disabled = true;
+            addLog('Initializing browser session...', 'info');
+
+            try {
+                // Step 1: Create browser session and navigate
+                addLog(`🌐 Navigating to ${url}...`, 'info');
+                const actionResponse = await fetch(`${API_BASE_URL}/action`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        url: url,
+                        action: "Head to this website and do NOTHING ELSE",
+                        max_steps: 20
+                    })
+                });
+
+                if (!actionResponse.ok) {
+                    throw new Error('Failed to navigate to URL');
+                }
+
+                const actionData = await actionResponse.json();
+                sessionId = actionData.session_id;
+                document.getElementById('sessionId').textContent = sessionId;
+                document.getElementById('infoBox').style.display = 'block';
+                addLog('Browser navigated', 'success');
+
+                // Step 2: Create LiveKit room
+                addLog('🎥 Creating LiveKit room...', 'info');
+                const roomResponse = await fetch(`${API_BASE_URL}/streaming/create-room`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        session_id: sessionId
+                    })
+                });
+
+                if (!roomResponse.ok) {
+                    throw new Error('Failed to create LiveKit room');
+                }
+
+                const roomData = await roomResponse.json();
+                roomInfo = {
+                    roomName: roomData.room_name,
+                    url: roomData.url
+                };
+                document.getElementById('roomName').textContent = roomInfo.roomName;
+                document.getElementById('serverUrl').textContent = roomInfo.url;
+                document.getElementById('roomInfo').style.display = 'block';
+                document.getElementById('roomNameInfo').textContent = roomInfo.roomName;
+                document.getElementById('roomControls').style.display = 'flex';
+                addLog('LiveKit room created', 'success');
+
+                // Step 3: Start capturing browser frames (preview)
+                addLog('📸 Starting browser capture preview...', 'info');
+                initCanvas();
+                await startBrowserCapture(sessionId);
+
+                // Show video section
+                document.getElementById('videoSection').classList.add('active');
+                addLog('✅ Ready! Click "Join Room" to view the stream.', 'success');
+                document.getElementById('streamStatus').textContent = '🔴 Ready to join';
+
+            } catch (error) {
+                console.error('Error:', error);
+                addLog('❌ Error: ' + error.message, 'error');
+                startButton.disabled = false;
+            }
+        }
+
+        // Start capturing browser frames for local canvas preview
+        async function startBrowserCapture(sessionId) {
+            console.log('🎬 Starting browser capture preview for session:', sessionId);
+            isStreaming = true;
+
+            let frameCount = 0;
+            const captureFrame = async () => {
+                if (!isStreaming) return;
+
+                try {
+                    const response = await fetch(`${API_BASE_URL}/streaming/get-screenshot/${sessionId}`);
+                    
+                    if (response.ok) {
+                        const data = await response.json();
+                        
+                        if (data.screenshot) {
+                            const img = new Image();
+                            img.onload = () => {
+                                requestAnimationFrame(() => {
+                                    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                                });
+                            };
+                            img.onerror = () => {
+                                console.error('❌ Failed to load image');
+                            };
+                            img.src = 'data:image/png;base64,' + data.screenshot;
+                            frameCount++;
+                            if (frameCount % 30 === 0) {
+                                console.log(`📸 Preview: ${frameCount} frames captured`);
+                            }
+                        }
+                    }
+                } catch (error) {
+                    if (frameCount % 50 === 0) {
+                        console.error('❌ Error capturing frame:', error);
+                    }
+                }
+            };
+
+            await captureFrame();
+            frameInterval = setInterval(captureFrame, 500);
+        }
+
+        async function joinRoom() {
+            if (!roomInfo) {
+                addLog('Room info not available', 'error');
+                return;
+            }
+
+            try {
+                console.log('🚀 joinRoom() called');
+                addLog(`Connecting to room: ${roomInfo.roomName}...`, 'info');
+                updateStatus('connecting', 'Connecting...');
+                document.getElementById('joinBtn').disabled = true;
+
+                // Get token
+                console.log('🔑 Requesting token for room:', roomInfo.roomName);
+                const tokenResponse = await fetch(`${API_BASE_URL}/streaming/get-token`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        roomName: roomInfo.roomName,
+                        participantName: 'viewer'
+                    })
+                });
+
+                if (!tokenResponse.ok) {
+                    const errorText = await tokenResponse.text();
+                    console.error('❌ Token request failed:', tokenResponse.status, errorText);
+                    throw new Error(`Failed to get token: ${tokenResponse.status}`);
+                }
+
+                const { token, url } = await tokenResponse.json();
+                console.log('✅ Token received');
+                addLog('Token received, connecting...', 'info');
+
+                // Create room with auto-subscribe enabled
+                room = new Room({
+                    adaptiveStream: true,
+                    dynacast: true,
+                });
+
+                // Set up event handlers
+                room.on(RoomEvent.Connected, () => {
+                    console.log('🎉 RoomEvent.Connected fired!');
+                    addLog('✅ Connected to room!', 'success');
+                    updateStatus('connected', 'Connected');
+                    document.getElementById('leaveBtn').disabled = false;
+                    
+                    // Check for existing participants and their tracks
+                    console.log(`   Found ${room.remoteParticipants.size} remote participants`);
+                    room.remoteParticipants.forEach((participant) => {
+                        console.log(`👤 Participant: ${participant.identity}`);
+                        addLog(`Found existing participant: ${participant.identity}`, 'info');
+                        participant.trackPublications.forEach((publication) => {
+                            if (publication.kind === Track.Kind.Video && !publication.isSubscribed) {
+                                console.log(`🔔 Subscribing to video track: ${publication.trackName}`);
+                                publication.setSubscribed(true);
+                            }
+                        });
+                    });
+                });
+
+                room.on(RoomEvent.Disconnected, (reason) => {
+                    console.log('❌ RoomEvent.Disconnected:', reason);
+                    addLog('❌ Disconnected: ' + reason, 'error');
+                    updateStatus('disconnected', 'Disconnected');
+                    document.getElementById('joinBtn').disabled = false;
+                    document.getElementById('leaveBtn').disabled = true;
+                    clearVideos();
+                });
+
+                room.on(RoomEvent.TrackPublished, (publication, participant) => {
+                    console.log('📤 RoomEvent.TrackPublished fired!');
+                    addLog(`📹 Track published: ${publication.kind} from ${participant.identity}`, 'info');
+                    if (publication.kind === Track.Kind.Video) {
+                        if (!publication.isSubscribed) {
+                            publication.setSubscribed(true);
+                        }
+                    }
+                });
+
+                room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+                    console.log('🎉 RoomEvent.TrackSubscribed fired!');
+                    addLog(`📹 Track subscribed: ${track.kind} from ${participant.identity}`, 'success');
+                    if (track.kind === Track.Kind.Video) {
+                        attachVideoTrack(track, participant);
+                    }
+                });
+
+                room.on(RoomEvent.TrackUnsubscribed, (track, publication, participant) => {
+                    console.log('📤 RoomEvent.TrackUnsubscribed');
+                    if (track.kind === Track.Kind.Video) {
+                        removeVideoTrack(participant);
+                    }
+                });
+
+                room.on(RoomEvent.ParticipantConnected, (participant) => {
+                    console.log('🎉 RoomEvent.ParticipantConnected fired!');
+                    addLog(`👤 Participant connected: ${participant.identity}`, 'success');
+                    participant.trackPublications.forEach((publication) => {
+                        if (publication.kind === Track.Kind.Video && !publication.isSubscribed) {
+                            publication.setSubscribed(true);
+                        }
+                    });
+                });
+
+                room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+                    console.log('👋 RoomEvent.ParticipantDisconnected:', participant.identity);
+                    addLog(`👤 Participant disconnected: ${participant.identity}`, 'info');
+                    removeVideoTrack(participant);
+                });
+
+                // Connect to room
+                console.log('🔌 Calling room.connect()...');
+                await room.connect(url, token);
+                console.log('✅ room.connect() completed');
+                addLog('Room connection initiated', 'info');
+
+            } catch (error) {
+                addLog('❌ Error joining room: ' + error.message, 'error');
+                updateStatus('disconnected', 'Connection Failed');
+                document.getElementById('joinBtn').disabled = false;
+                console.error('Join error:', error);
+            }
+        }
+
+        async function leaveRoom() {
+            if (room) {
+                addLog('Leaving room...', 'info');
+                await room.disconnect();
+                room = null;
+                clearVideos();
+            }
+        }
+
+        function attachVideoTrack(track, participant) {
+            console.log('🎬 attachVideoTrack() called');
+            
+            const videoId = `video-${participant.identity}`;
+            const existingElement = document.getElementById(videoId);
+            
+            if (existingElement) {
+                console.log('⚠️ Existing video element found, removing it');
+                try {
+                    track.detach(existingElement);
+                } catch (e) {
+                    console.warn('Error detaching from existing element:', e);
+                }
+                existingElement.remove();
+            }
+
+            try {
+                console.log('📹 Calling track.attach()...');
+                const videoElement = track.attach();
+                console.log('✅ track.attach() returned element');
+                
+                videoElement.id = videoId;
+                videoElement.autoplay = true;
+                videoElement.playsInline = true;
+                videoElement.muted = true;
+                videoElement.style.width = '100%';
+                videoElement.style.height = '100%';
+                videoElement.style.objectFit = 'contain';
+
+                videoElement.addEventListener('loadedmetadata', () => {
+                    console.log('📐 Video metadata loaded:', {
+                        width: videoElement.videoWidth,
+                        height: videoElement.videoHeight
+                    });
+                    addLog(`Video metadata: ${videoElement.videoWidth}x${videoElement.videoHeight}`, 'success');
+                });
+                
+                videoElement.addEventListener('play', () => {
+                    console.log('▶️ Video started playing!');
+                    addLog(`Video playing for ${participant.identity}`, 'success');
+                });
+                
+                videoElement.addEventListener('error', (e) => {
+                    console.error('❌ Video element error:', videoElement.error);
+                    addLog(`Video error: ${videoElement.error ? videoElement.error.message : 'Unknown'}`, 'error');
+                });
+
+                const videosContainer = document.getElementById('videos');
+                videosContainer.appendChild(videoElement);
+                document.getElementById('noVideo').style.display = 'none';
+                
+                console.log('✅ Video element added to DOM');
+                
+                videoElement.play().then(() => {
+                    console.log('✅ videoElement.play() succeeded');
+                }).catch(err => {
+                    console.error('❌ videoElement.play() failed:', err);
+                });
+                
+                addLog(`✅ Video attached for ${participant.identity}`, 'success');
+            } catch (error) {
+                console.error('❌ Exception in attachVideoTrack:', error);
+                addLog(`❌ Error attaching video: ${error.message}`, 'error');
+            }
+        }
+
+        function removeVideoTrack(participant) {
+            const videoId = `video-${participant.identity}`;
+            const videoElement = document.getElementById(videoId);
+            if (videoElement) {
+                videoElement.remove();
+                addLog(`Video removed for ${participant.identity}`, 'info');
+            }
+
+            const videosContainer = document.getElementById('videos');
+            if (videosContainer.children.length === 0) {
+                document.getElementById('noVideo').style.display = 'flex';
+            }
+        }
+
+        function clearVideos() {
+            const videosContainer = document.getElementById('videos');
+            videosContainer.innerHTML = '';
+            document.getElementById('noVideo').style.display = 'flex';
+        }
+
+        function updateStatus(status, text) {
+            const statusDiv = document.getElementById('status');
+            statusDiv.className = `status ${status}`;
+            statusDiv.textContent = text;
+        }
+
+        function addLog(message, type = 'info') {
+            const logDiv = document.getElementById('log');
+            const entry = document.createElement('div');
+            entry.className = `log-entry ${type}`;
+            entry.textContent = `[${new Date().toLocaleTimeString()}] ${message}`;
+            logDiv.appendChild(entry);
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        // Make functions globally accessible
+        window.startStreaming = startStreaming;
+        window.joinRoom = joinRoom;
+        window.leaveRoom = leaveRoom;
+
+        // Attach button event listeners
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('joinBtn').addEventListener('click', joinRoom);
+            document.getElementById('leaveBtn').addEventListener('click', leaveRoom);
+            loadRoomInfo();
+        });
+
+        // Cleanup on page unload
+        window.addEventListener('beforeunload', () => {
+            if (room) {
+                room.disconnect();
+            }
+            if (frameInterval) {
+                clearInterval(frameInterval);
+            }
+        });
+    </script>
+</body>
+</html>
